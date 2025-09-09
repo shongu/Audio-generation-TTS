@@ -1,0 +1,9 @@
+@echo off
+echo Adding files to git...
+git add .
+echo Committing changes...
+git commit -m "Added auto-push functionality and scripts"
+echo Pushing to GitHub...
+git push origin master
+echo Done!
+pause
