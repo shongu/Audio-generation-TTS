@@ -1,0 +1,15 @@
+# Audio Enhancement Dependencies
+# Install these packages to enable audio quality improvement features
+
+# Core audio processing
+librosa>=0.10.0
+soundfile>=0.12.0
+scipy>=1.10.0
+numpy>=1.21.0
+
+# Optional: For advanced audio processing
+# resampy>=0.3.0  # For better resampling
+# numba>=0.56.0   # For faster audio processing
+
+# Installation command:
+# pip install librosa soundfile scipy numpy

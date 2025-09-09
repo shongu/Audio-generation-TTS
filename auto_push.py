@@ -2,6 +2,7 @@
 """
 Auto-push script for CoquiTTS project
 Automatically commits and pushes changes to GitHub
+This script is designed to be called by the AI assistant whenever code changes are made
 """
 
 import subprocess
@@ -25,7 +26,7 @@ def run_command(command, description=""):
 
 def auto_push():
     """Automatically add, commit, and push changes"""
-    print("🚀 Starting auto-push process...")
+    print("🤖 AI Assistant Auto-Push: Starting process...")
     
     # Check if we're in a git repository
     if not os.path.exists('.git'):
@@ -42,9 +43,9 @@ def auto_push():
     if not run_command('git add .', "Adding changes"):
         return False
     
-    # Create commit message with timestamp
+    # Create commit message with timestamp and AI indicator
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    commit_message = f"Auto-commit: {timestamp}"
+    commit_message = f"AI Assistant: Auto-commit {timestamp}"
     
     # Commit changes
     if not run_command(f'git commit -m "{commit_message}"', "Committing changes"):
@@ -54,8 +55,25 @@ def auto_push():
     if not run_command('git push origin master', "Pushing to GitHub"):
         return False
     
-    print("🎉 Auto-push completed successfully!")
+    print("🎉 AI Assistant Auto-Push completed successfully!")
+    print("📤 Changes have been automatically pushed to GitHub")
     return True
 
+def ai_auto_push():
+    """Wrapper function specifically for AI assistant calls"""
+    print("=" * 50)
+    print("🤖 AI ASSISTANT AUTO-PUSH ACTIVATED")
+    print("=" * 50)
+    
+    success = auto_push()
+    
+    if success:
+        print("✅ All done! Your changes are now on GitHub.")
+    else:
+        print("❌ Auto-push failed. Please check the error messages above.")
+    
+    print("=" * 50)
+    return success
+
 if __name__ == "__main__":
-    auto_push()
+    ai_auto_push()

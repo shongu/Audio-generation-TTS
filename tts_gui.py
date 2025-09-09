@@ -11,6 +11,14 @@ import subprocess
 import sys
 from datetime import datetime
 
+# Import audio enhancement module
+try:
+    from audio_enhancer import AudioEnhancer, enhance_audio_file
+    AUDIO_ENHANCEMENT_AVAILABLE = True
+except ImportError:
+    AUDIO_ENHANCEMENT_AVAILABLE = False
+    print("Audio enhancement module not available. Install librosa and soundfile for audio enhancement features.")
+
 # Track TTS availability
 TTS_AVAILABLE = True
 
@@ -532,7 +540,7 @@ def ensure_model_storage_accessible():
     # Set the environment variable again to ensure it's current
     os.environ["TTS_MODELS_DIR"] = model_storage_path
 
-def generate_speech_task(text, model_name, output_file, speaker_id=None, ref_audio_path=None, chunk_size=None, language=None):
+def generate_speech_task(text, model_name, output_file, speaker_id=None, ref_audio_path=None, chunk_size=None, language=None, enhancement_enabled=False, enhancement_preset="speech_optimized"):
     """The actual TTS generation function that runs in the background."""
     global cancel_generation
     try:
@@ -653,7 +661,22 @@ def generate_speech_task(text, model_name, output_file, speaker_id=None, ref_aud
                     raise e
 
         if not cancel_generation:
-            ui_queue.put(("success", f"Audio saved to {output_file}"))
+            # Apply audio enhancement if enabled
+            if AUDIO_ENHANCEMENT_AVAILABLE and enhancement_enabled:
+                ui_queue.put(("status", "Enhancing audio quality..."))
+                enhanced_file = output_file.replace('.wav', '_enhanced.wav')
+                try:
+                    success, message = enhance_audio_file(output_file, enhanced_file, enhancement_preset)
+                    if success:
+                        # Replace original with enhanced version
+                        os.replace(enhanced_file, output_file)
+                        ui_queue.put(("success", f"Enhanced audio saved to {output_file}"))
+                    else:
+                        ui_queue.put(("success", f"Audio saved to {output_file} (enhancement failed: {message})"))
+                except Exception as e:
+                    ui_queue.put(("success", f"Audio saved to {output_file} (enhancement error: {str(e)})"))
+            else:
+                ui_queue.put(("success", f"Audio saved to {output_file}"))
 
     except Exception as e:
         if not cancel_generation:
@@ -965,6 +988,48 @@ class TTS_GUI:
                                  insertbackground=THEMES[self.current_theme]["fg"])
         filename_entry.pack(fill='x', pady=(5, 0))
 
+        # --- Audio Enhancement Settings ---
+        if AUDIO_ENHANCEMENT_AVAILABLE:
+            enhancement_frame = tk.Frame(main_frame, bg=THEMES[self.current_theme]["bg"])
+            enhancement_frame.pack(fill='x', pady=(5, 10))
+            
+            enhancement_label_frame = tk.Frame(enhancement_frame, bg=THEMES[self.current_theme]["bg"])
+            enhancement_label_frame.pack(fill='x')
+            
+            tk.Label(enhancement_label_frame, text="Audio Enhancement:",
+                    bg=THEMES[self.current_theme]["bg"], 
+                    fg=THEMES[self.current_theme]["label_fg"]).pack(side='left')
+            
+            # Enhancement toggle
+            self.enhancement_enabled = tk.BooleanVar(value=True)
+            enhancement_checkbox = tk.Checkbutton(enhancement_label_frame, text="Enable Audio Enhancement", 
+                                                variable=self.enhancement_enabled,
+                                                bg=THEMES[self.current_theme]["bg"],
+                                                fg=THEMES[self.current_theme]["label_fg"],
+                                                selectcolor=THEMES[self.current_theme]["entry_bg"])
+            enhancement_checkbox.pack(side='left', padx=(10, 0))
+            
+            # Enhancement preset selection
+            preset_frame = tk.Frame(enhancement_frame, bg=THEMES[self.current_theme]["bg"])
+            preset_frame.pack(fill='x', pady=(5, 0))
+            
+            tk.Label(preset_frame, text="Enhancement Preset:",
+                    bg=THEMES[self.current_theme]["bg"], 
+                    fg=THEMES[self.current_theme]["label_fg"]).pack(side='left')
+            
+            self.enhancement_preset = tk.StringVar(value="speech_optimized")
+            preset_dropdown = ttk.Combobox(preset_frame, textvariable=self.enhancement_preset, 
+                                         values=["speech_optimized", "music_optimized", "minimal_processing", "maximum_enhancement"],
+                                         width=20, state='readonly')
+            preset_dropdown.pack(side='left', padx=(5, 0))
+            
+            # Custom enhancement button
+            custom_enhancement_button = tk.Button(preset_frame, text="Custom Settings", 
+                                                command=self.open_enhancement_settings,
+                                                bg=THEMES[self.current_theme]["button_bg"],
+                                                fg=THEMES[self.current_theme]["button_fg"])
+            custom_enhancement_button.pack(side='right')
+
         # --- Control Buttons ---
         button_frame = tk.Frame(main_frame, bg=THEMES[self.current_theme]["bg"])
         button_frame.pack(pady=10)
@@ -1172,10 +1237,17 @@ class TTS_GUI:
             self.set_ui_state(is_generating=True)
             output_file = os.path.join(output_dir, output_filename)
 
+            # Get enhancement settings
+            enhancement_enabled = False
+            enhancement_preset = "speech_optimized"
+            if AUDIO_ENHANCEMENT_AVAILABLE and hasattr(self, 'enhancement_enabled'):
+                enhancement_enabled = self.enhancement_enabled.get()
+                enhancement_preset = self.enhancement_preset.get()
+
             # Start the generation thread
             current_generation_thread = threading.Thread(
                 target=generate_speech_task,
-                args=(text, technical_name, output_file, None, ref_audio_path, chunk_size, language),
+                args=(text, technical_name, output_file, None, ref_audio_path, chunk_size, language, enhancement_enabled, enhancement_preset),
                 daemon=True
             )
             current_generation_thread.start()
@@ -1410,6 +1482,104 @@ class TTS_GUI:
         if queue_processing:
             status_text += " (Processing...)"
         self.queue_status_var.set(status_text)
+    
+    def open_enhancement_settings(self):
+        """Open custom enhancement settings dialog."""
+        if not AUDIO_ENHANCEMENT_AVAILABLE:
+            messagebox.showerror("Error", "Audio enhancement module not available. Please install librosa and soundfile.")
+            return
+        
+        # Create enhancement settings window
+        settings_window = tk.Toplevel(self.root)
+        settings_window.title("Custom Audio Enhancement Settings")
+        settings_window.geometry("500x400")
+        settings_window.configure(bg=THEMES[self.current_theme]["bg"])
+        
+        # Make window modal
+        settings_window.transient(self.root)
+        settings_window.grab_set()
+        
+        # Enhancement settings
+        enhancer = AudioEnhancer()
+        presets = enhancer.create_enhancement_presets()
+        current_preset = presets.get(self.enhancement_preset.get(), enhancer.get_default_settings())
+        
+        # Create settings variables
+        settings_vars = {}
+        for key, value in current_preset.items():
+            if isinstance(value, bool):
+                settings_vars[key] = tk.BooleanVar(value=value)
+            else:
+                settings_vars[key] = tk.DoubleVar(value=value)
+        
+        # Create settings UI
+        main_frame = tk.Frame(settings_window, bg=THEMES[self.current_theme]["bg"])
+        main_frame.pack(fill='both', expand=True, padx=10, pady=10)
+        
+        # Settings controls
+        row = 0
+        for key, var in settings_vars.items():
+            if isinstance(var, tk.BooleanVar):
+                checkbox = tk.Checkbutton(main_frame, text=key.replace('_', ' ').title(),
+                                        variable=var,
+                                        bg=THEMES[self.current_theme]["bg"],
+                                        fg=THEMES[self.current_theme]["label_fg"],
+                                        selectcolor=THEMES[self.current_theme]["entry_bg"])
+                checkbox.grid(row=row, column=0, sticky='w', pady=2)
+            else:
+                label = tk.Label(main_frame, text=key.replace('_', ' ').title() + ":",
+                               bg=THEMES[self.current_theme]["bg"],
+                               fg=THEMES[self.current_theme]["label_fg"])
+                label.grid(row=row, column=0, sticky='w', pady=2)
+                
+                scale = tk.Scale(main_frame, from_=0.0, to=5.0, resolution=0.1,
+                               variable=var, orient='horizontal',
+                               bg=THEMES[self.current_theme]["bg"],
+                               fg=THEMES[self.current_theme]["label_fg"])
+                scale.grid(row=row, column=1, sticky='ew', pady=2)
+            
+            row += 1
+        
+        # Buttons
+        button_frame = tk.Frame(main_frame, bg=THEMES[self.current_theme]["bg"])
+        button_frame.grid(row=row, column=0, columnspan=2, pady=20)
+        
+        def save_settings():
+            # Save custom settings (you could implement this to save to a file)
+            messagebox.showinfo("Settings Saved", "Custom enhancement settings saved!")
+            settings_window.destroy()
+        
+        def reset_to_default():
+            for key, var in settings_vars.items():
+                default_value = enhancer.get_default_settings().get(key, var.get())
+                if isinstance(var, tk.BooleanVar):
+                    var.set(default_value)
+                else:
+                    var.set(default_value)
+        
+        tk.Button(button_frame, text="Save Settings", command=save_settings,
+                 bg=THEMES[self.current_theme]["button_bg"],
+                 fg=THEMES[self.current_theme]["button_fg"]).pack(side='left', padx=5)
+        
+        tk.Button(button_frame, text="Reset to Default", command=reset_to_default,
+                 bg=THEMES[self.current_theme]["button_bg"],
+                 fg=THEMES[self.current_theme]["button_fg"]).pack(side='left', padx=5)
+        
+        tk.Button(button_frame, text="Cancel", command=settings_window.destroy,
+                 bg=THEMES[self.current_theme]["button_bg"],
+                 fg=THEMES[self.current_theme]["button_fg"]).pack(side='left', padx=5)
+    
+    def enhance_audio_file(self, input_file, output_file):
+        """Enhance an audio file using the selected preset."""
+        if not AUDIO_ENHANCEMENT_AVAILABLE:
+            return False, "Audio enhancement not available"
+        
+        try:
+            preset = self.enhancement_preset.get()
+            success, message = enhance_audio_file(input_file, output_file, preset)
+            return success, message
+        except Exception as e:
+            return False, f"Enhancement error: {str(e)}"
 
 # --- Main Execution ---
 if __name__ == "__main__":

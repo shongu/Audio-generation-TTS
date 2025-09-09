@@ -1,4 +1,11 @@
 @echo off
-echo Starting auto-push to GitHub...
+echo ================================================
+echo 🤖 AI ASSISTANT AUTO-PUSH TO GITHUB
+echo ================================================
+echo.
 python auto_push.py
+echo.
+echo ================================================
+echo Auto-push process completed!
+echo ================================================
 pause
